@@ -36,11 +36,11 @@ npm run seed
 
 ### 3. Run the server and test suite
 
-The Vitest suite runs against `BASE_URL` (default `http://localhost:3000`). Start the Next.js server with a short `HOLD_TTL_SECONDS`, fast `BCRYPT_ROUNDS` for test signup setup, and rate limiting disabled:
+The Vitest suite runs against `BASE_URL` (default `http://localhost:3000`). Start the Next.js server with `HOLD_TTL_SECONDS=120` (so queued concurrency tests never expire mid-flight), fast `BCRYPT_ROUNDS` for test signup setup, and rate limiting disabled:
 
 **PowerShell:**
 ```powershell
-$env:HOLD_TTL_SECONDS="2"
+$env:HOLD_TTL_SECONDS="120"
 $env:BCRYPT_ROUNDS="4"
 $env:DISABLE_RATE_LIMIT="1"
 $env:CRON_SECRET="test-cron-secret"
@@ -56,7 +56,7 @@ npm test
 
 **bash/zsh:**
 ```bash
-HOLD_TTL_SECONDS=2 BCRYPT_ROUNDS=4 DISABLE_RATE_LIMIT=1 CRON_SECRET=test-cron-secret npm run dev
+HOLD_TTL_SECONDS=120 BCRYPT_ROUNDS=4 DISABLE_RATE_LIMIT=1 CRON_SECRET=test-cron-secret npm run dev
 ```
 
 In a second terminal:

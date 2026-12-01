@@ -16,7 +16,7 @@ function createPool(): Pool {
     connectionString,
     max: Number(process.env.PG_POOL_MAX ?? 20),
     idleTimeoutMillis: 30_000,
-    connectionTimeoutMillis: 10_000,
+    connectionTimeoutMillis: 60_000,
   });
 }
 

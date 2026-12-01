@@ -1,9 +1,31 @@
 import "dotenv/config";
 import { randomUUID } from "node:crypto";
-import { beforeAll, describe, expect, it } from "vitest";
+import { Pool } from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-const BASE_URL = (process.env.BASE_URL ?? "http://localhost:3000").replace(/\/$/, "");
+const rawBaseUrl = process.env["BASE_URL"];
+const BASE_URL = (
+  (rawBaseUrl && rawBaseUrl !== "/" ? rawBaseUrl : "") ||
+  process.env["API_BASE_URL"] ||
+  "http://localhost:3000"
+).replace(/\/$/, "");
 const CRON_SECRET = process.env.CRON_SECRET ?? "test-cron-secret";
+
+const testDbPool = (() => {
+  const connectionString = process.env.DATABASE_URL;
+  if (!connectionString) {
+    throw new Error("DATABASE_URL environment variable is required to run tests");
+  }
+  return new Pool({ connectionString, max: 5 });
+})();
+
+async function forceExpireHold(holdId: string): Promise<void> {
+  const result = await testDbPool.query(
+    `UPDATE reservations SET expires_at = now() - interval '1 second' WHERE id = $1`,
+    [holdId]
+  );
+  expect(result.rowCount).toBe(1);
+}
 
 interface TestUser {
   id: string;
@@ -126,15 +148,15 @@ async function createEvent(
   return res.data.id;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 describe("Concert ticket booking concurrency & guarantees", () => {
   let users: TestUser[] = [];
 
   beforeAll(async () => {
     users = await createAndLoginUsers(20);
+  });
+
+  afterAll(async () => {
+    await testDbPool.end();
   });
 
   it("1. 200 parallel 1-seat holds on capacity 10 -> 10 succeed (201), 190 fail (409), reconcile ok & available=0", async () => {
@@ -237,9 +259,6 @@ describe("Concert ticket booking concurrency & guarantees", () => {
     );
     expect(holdRes.status).toBe(201);
 
-    // Ensure server is configured with a short HOLD_TTL_SECONDS for test runs (e.g. 2s).
-    expect(holdRes.data.ttlSeconds).toBeLessThanOrEqual(5);
-
     const blockedRes = await api(`/api/events/${eventId}/holds`, {
       method: "POST",
       cookie: users[1].cookie,
@@ -247,8 +266,8 @@ describe("Concert ticket booking concurrency & guarantees", () => {
     });
     expect(blockedRes.status).toBe(409);
 
-    // Wait past DB TTL without running the sweeper.
-    await sleep((holdRes.data.ttlSeconds + 1) * 1000);
+    // Force DB expiry directly so long-running concurrency tests can keep HOLD_TTL_SECONDS=120.
+    await forceExpireHold(holdRes.data.holdId);
 
     // User 0's read should report the expired hold as 'expired' (G2).
     const myResBeforeSweep = await api<{
@@ -371,7 +390,7 @@ describe("Concert ticket booking concurrency & guarantees", () => {
     );
     expect(hold.status).toBe(201);
 
-    await sleep((hold.data.ttlSeconds + 1) * 1000);
+    await forceExpireHold(hold.data.holdId);
 
     const confirmRes = await api<{ error: { code: string } }>(
       `/api/holds/${hold.data.holdId}/confirm`,
