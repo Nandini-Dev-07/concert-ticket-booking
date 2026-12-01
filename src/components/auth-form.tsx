@@ -133,7 +133,7 @@ export function AuthForm({ mode }: AuthFormProps) {
             </div>
           ) : null}
 
-          <form onSubmit={handleSubmit} noValidate className="space-y-4">
+          <form method="post" onSubmit={handleSubmit} noValidate className="space-y-4">
             {isSignup ? (
               <div>
                 <label
