@@ -10,11 +10,13 @@ function createPool(): Pool {
     throw new Error("DATABASE_URL environment variable is required");
   }
 
-  // Keep per-process pool bounded so high-concurrency bursts queue in Node rather
-  // than exhausting Neon's pooled connection slots.
+  // Keep per-process pool small on serverless (default 5 in prod, 10 in dev) so
+  // concurrent bursts queue cleanly without exhausting Neon's pooled slots.
+  const defaultMax = process.env.NODE_ENV === "production" ? 5 : 10;
+
   return new Pool({
     connectionString,
-    max: Number(process.env.PG_POOL_MAX ?? 20),
+    max: Number(process.env.PG_POOL_MAX ?? defaultMax),
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 60_000,
   });
