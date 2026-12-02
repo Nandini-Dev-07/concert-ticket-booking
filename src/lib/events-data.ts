@@ -1,6 +1,6 @@
 import { getPool } from "./db";
 import { uuidSchema } from "./errors";
-import { countsAgainstCapacitySql } from "./sql";
+import { countsAgainstCapacitySql, effectiveStatusSql } from "./sql";
 
 export interface EventSummary {
   id: string;
@@ -62,4 +62,60 @@ export async function fetchEventById(id: string): Promise<EventDetail | null> {
   );
 
   return result.rows[0] ?? null;
+}
+
+export interface MyReservationItem {
+  id: string;
+  eventId: string;
+  eventName: string;
+  eventVenue: string | null;
+  eventStartsAt: string;
+  seats: number;
+  status: "held" | "confirmed" | "cancelled" | "expired";
+  secondsRemaining: number | null;
+  expiresAt: string | null;
+  confirmedAt: string | null;
+  cancelledAt: string | null;
+  createdAt: string;
+}
+
+export async function fetchUserReservations(userId: string): Promise<MyReservationItem[]> {
+  const result = await getPool().query<MyReservationItem>(
+    `SELECT
+       r.id,
+       r.event_id AS "eventId",
+       e.name AS "eventName",
+       e.venue AS "eventVenue",
+       to_char(e.starts_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "eventStartsAt",
+       r.seats,
+       (${effectiveStatusSql("r")}) AS status,
+       CASE
+         WHEN r.status = 'held' AND r.expires_at > now()
+           THEN GREATEST(0, CEIL(EXTRACT(EPOCH FROM (r.expires_at - now()))))::int
+         ELSE NULL
+       END AS "secondsRemaining",
+       CASE
+         WHEN r.expires_at IS NOT NULL
+           THEN to_char(r.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+         ELSE NULL
+       END AS "expiresAt",
+       CASE
+         WHEN r.confirmed_at IS NOT NULL
+           THEN to_char(r.confirmed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+         ELSE NULL
+       END AS "confirmedAt",
+       CASE
+         WHEN r.cancelled_at IS NOT NULL
+           THEN to_char(r.cancelled_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+         ELSE NULL
+       END AS "cancelledAt",
+       to_char(r.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "createdAt"
+     FROM reservations r
+     JOIN events e ON e.id = r.event_id
+     WHERE r.user_id = $1
+     ORDER BY r.created_at DESC`,
+    [userId]
+  );
+
+  return result.rows;
 }
